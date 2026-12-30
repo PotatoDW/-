@@ -20,7 +20,7 @@ export interface Member {
 export async function signIn(api: Api, username: string, password: string): Promise<Member> {
   const input: Credentials = { username: username, password: password };
   const session = await api.post<Session>('/auth/login', input);
-  api.setToken(session.token);
+  api.setToken(session.token, session.expiresInSeconds);
   return api.get<Member>('/me');
 }
 

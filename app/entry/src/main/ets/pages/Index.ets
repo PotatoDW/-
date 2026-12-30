@@ -1,6 +1,9 @@
-import { Member, roleLabel, signIn } from '../account/Account';
+import { Member, signIn } from '../account/Account';
 import { Api, ApiError } from '../core/Api';
 import { Palette } from '../shared/Palette';
+
+import { Page } from '../shell/Routes';
+import { Workspace } from '../shell/Workspace';
 
 @Entry
 @Component
@@ -12,14 +15,38 @@ struct Index {
   @State private settings: boolean = false;
   @State private errorText: string = '';
   @State private member: Member | null = null;
+  @State private page: Page = Page.Home;
   private api: Api | null = null;
 
   private clearSession(): void {
-    this.api?.setToken('');
+    this.api?.close();
+    this.page = Page.Home;
+    this.username = '';
     this.api = null;
     this.member = null;
     this.password = '';
     this.errorText = '';
+  }
+
+  onPageShow(): void {
+    this.api?.resume();
+  }
+
+  onPageHide(): void {
+    this.api?.events.disconnect();
+  }
+
+  aboutToDisappear(): void {
+    this.api?.close();
+    this.api = null;
+  }
+
+  onBackPress(): boolean {
+    if (this.page !== Page.Home) {
+      this.page = Page.Home;
+      return true;
+    }
+    return false;
   }
 
   private async login(): Promise<void> {
@@ -35,12 +62,24 @@ struct Index {
     }
     this.busy = true;
     try {
-      const client = new Api(origin, () => this.clearSession());
+      const client = new Api(origin, () => {
+        if (this.api === client) {
+          this.clearSession();
+          this.errorText = '登录已失效，请重新登录';
+        }
+      });
       this.api = client;
-      this.member = await signIn(client, this.username.trim(), this.password);
+      const user = await signIn(client, this.username.trim(), this.password);
+      if (client !== this.api) {
+        return;
+      }
+      this.member = user;
+      client.resume();
       this.settings = false;
     } catch (err) {
+      const name = this.username;
       this.clearSession();
+      this.username = name;
       this.errorText = err instanceof ApiError ? err.message : '暂时无法连接，请检查服务地址和网络';
     } finally {
       this.password = '';
@@ -90,29 +129,19 @@ struct Index {
     }.padding(22).borderRadius(24).backgroundColor(Color.White)
   }
 
-  @Builder
-  home(user: Member) {
-    Column({ space: 16 }) {
-      Text(user.displayName).fontSize(26).fontWeight(FontWeight.Bold).fontColor(Palette.ink)
-      Text(user.roles.map((role: string) => roleLabel(role)).join(' · ')).fontSize(16).fontColor(Palette.teal)
-      Divider()
-      Text(user.dormId ? '所属宿舍  ·  ' + user.dormId : '当前账号未绑定个人宿舍')
-        .fontSize(16).fontColor(Palette.muted)
-      Button('退出登录').width('100%').height(48).backgroundColor(Palette.teal)
-        .fontColor(Color.White).onClick(() => { this.clearSession(); })
-    }.alignItems(HorizontalAlign.Start).width('100%').padding(24).borderRadius(24).backgroundColor(Color.White)
-  }
-
   build() {
-    Scroll() {
-      Column({ space: 20 }) {
-        this.masthead()
-        if (this.member !== null) {
-          this.home(this.member)
-        } else {
-          this.loginForm()
-        }
-      }.width('100%').constraintSize({ maxWidth: 500 }).padding({ left: 20, right: 20, top: 50, bottom: 42 })
-    }.width('100%').height('100%').align(Alignment.Top).backgroundColor(Palette.paper)
+    Column() {
+      if (this.member !== null && this.api !== null) {
+        Workspace({ user: this.member, api: this.api, page: this.$page, logout: () => { this.clearSession(); } })
+      } else {
+        Scroll() {
+          Column({ space: 20 }) {
+            this.masthead()
+            this.loginForm()
+          }.width('100%').constraintSize({ maxWidth: 500 })
+          .padding({ left: 20, right: 20, top: 50, bottom: 42 })
+        }.width('100%').height('100%').align(Alignment.Top)
+      }
+    }.width('100%').height('100%').backgroundColor(Palette.paper)
   }
 }
