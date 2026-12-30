@@ -1,0 +1,1413 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "宿智联 · 第一轮联调",
+    "version": "0.1.0",
+    "description": "接口草案。相对地址 /api/v1，实际联调源站由 D 提供。首轮小数据集返回数组。设备物模型与业务字段由 E 转换。"
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "operationId": "login",
+        "tags": [
+          "A-D"
+        ],
+        "summary": "登录并获取应用会话",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": {
+                    "token": "example-token",
+                    "expiresInSeconds": 7200
+                  },
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              },
+              "example": {
+                "username": "stu403",
+                "password": "仅为占位请替换"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "getMe",
+        "tags": [
+          "A-D"
+        ],
+        "summary": "获取个人身份和所属宿舍",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMeResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": {
+                    "userId": "u-01",
+                    "displayName": "403 同学",
+                    "roles": [
+                      "STUDENT"
+                    ],
+                    "dormId": "d-403"
+                  },
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/dorms/{dormId}/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "tags": [
+          "B-E"
+        ],
+        "summary": "查询有权访问的宿舍设备",
+        "parameters": [
+          {
+            "name": "dormId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "d-403"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDevicesResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": [
+                    {
+                      "deviceId": "dev-01",
+                      "dormId": "d-403",
+                      "name": "403 宿舍网关",
+                      "online": true,
+                      "stale": false,
+                      "temperatureC": 26.5,
+                      "lampStatus": false,
+                      "reportedAt": "2026-12-30T14:10:00+08:00"
+                    }
+                  ],
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/devices/{deviceId}/commands": {
+      "post": {
+        "operationId": "submitCommand",
+        "tags": [
+          "B-E"
+        ],
+        "summary": "提交灯控命令，重复请求返回原命令",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "dev-01"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "已受理，查询命令结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitCommandResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": {
+                    "commandId": "cmd-01",
+                    "deviceId": "dev-01",
+                    "status": "PENDING",
+                    "targetOn": true,
+                    "updatedAt": "2026-12-30T14:10:00+08:00",
+                    "reason": ""
+                  },
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LampRequest"
+              },
+              "example": {
+                "clientRequestId": "req-001",
+                "commandName": "switchLamp",
+                "onOff": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/{commandId}": {
+      "get": {
+        "operationId": "getCommand",
+        "tags": [
+          "B-E"
+        ],
+        "summary": "查询命令进度，示例为回执与上报均已确认",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "cmd-01"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetCommandResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "traceId": "trace-example",
+                  "data": {
+                    "commandId": "cmd-01",
+                    "deviceId": "dev-01",
+                    "status": "CONFIRMED",
+                    "targetOn": true,
+                    "updatedAt": "2026-12-30T14:10:12+08:00",
+                    "reason": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/tickets": {
+      "post": {
+        "operationId": "createTicket",
+        "tags": [
+          "C-F"
+        ],
+        "summary": "学生或宿舍长创建报修单",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateTicketResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "traceId": "trace-example",
+                  "data": {
+                    "ticketId": "tk-01",
+                    "dormId": "d-403",
+                    "title": "主灯闪烁",
+                    "description": "403 宿舍主灯开启后持续闪烁",
+                    "creatorId": "u-01",
+                    "assigneeId": null,
+                    "status": "OPEN",
+                    "allowedActions": [],
+                    "history": [
+                      {
+                        "actorId": "u-01",
+                        "status": "OPEN",
+                        "occurredAt": "2026-12-30T14:10:00+08:00"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketCreate"
+              },
+              "example": {
+                "dormId": "d-403",
+                "title": "主灯闪烁",
+                "description": "403 宿舍主灯开启后持续闪烁"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listTickets",
+        "tags": [
+          "C-F"
+        ],
+        "summary": "查询当前身份可见的工单及详情，样例为宿管视角",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTicketsResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": [
+                    {
+                      "ticketId": "tk-01",
+                      "dormId": "d-403",
+                      "title": "主灯闪烁",
+                      "description": "403 宿舍主灯开启后持续闪烁",
+                      "creatorId": "u-01",
+                      "assigneeId": null,
+                      "status": "OPEN",
+                      "allowedActions": [
+                        "ASSIGN"
+                      ],
+                      "history": [
+                        {
+                          "actorId": "u-01",
+                          "status": "OPEN",
+                          "occurredAt": "2026-12-30T14:10:00+08:00"
+                        }
+                      ]
+                    }
+                  ],
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/actions": {
+      "post": {
+        "operationId": "advanceTicket",
+        "tags": [
+          "C-F"
+        ],
+        "summary": "推动工单状态，示例为宿管派单后的结果",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "tk-01"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceTicketResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "traceId": "trace-example",
+                  "data": {
+                    "ticketId": "tk-01",
+                    "dormId": "d-403",
+                    "title": "主灯闪烁",
+                    "description": "403 宿舍主灯开启后持续闪烁",
+                    "creatorId": "u-01",
+                    "assigneeId": "u-04",
+                    "status": "ASSIGNED",
+                    "allowedActions": [],
+                    "history": [
+                      {
+                        "actorId": "u-01",
+                        "status": "OPEN",
+                        "occurredAt": "2026-12-30T14:10:00+08:00"
+                      },
+                      {
+                        "actorId": "u-03",
+                        "status": "ASSIGNED",
+                        "occurredAt": "2026-12-30T14:11:00+08:00"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketAction"
+              },
+              "example": {
+                "action": "ASSIGN",
+                "assigneeId": "u-04",
+                "note": "请检查主灯"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "tags": [
+          "C-F"
+        ],
+        "summary": "当前用户通知列表，样例为宿管视角",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListNotificationsResponse"
+                },
+                "example": {
+                  "code": "OK",
+                  "message": "成功",
+                  "data": [
+                    {
+                      "notificationId": "nt-01",
+                      "resourceId": "tk-01",
+                      "title": "403 宿舍有新报修",
+                      "createdAt": "2026-12-30T14:10:00+08:00"
+                    }
+                  ],
+                  "traceId": "trace-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/INVALID_REQUEST"
+          },
+          "401": {
+            "$ref": "#/components/responses/UNAUTHORIZED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "503": {
+            "$ref": "#/components/responses/UNAVAILABLE"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Login": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "stu403"
+          },
+          "password": {
+            "type": "string",
+            "example": "仅为占位请替换",
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresInSeconds"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "example-token"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "example": 7200
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "userId",
+          "displayName",
+          "roles",
+          "dormId"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "u-01"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "403 同学"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "STUDENT",
+              "enum": [
+                "STUDENT",
+                "LEADER",
+                "MANAGER",
+                "TECHNICIAN",
+                "ADMIN"
+              ]
+            }
+          },
+          "dormId": {
+            "type": "string",
+            "example": "d-403",
+            "nullable": true,
+            "description": "无所属宿舍时为 null"
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "dormId",
+          "name",
+          "online",
+          "stale",
+          "temperatureC",
+          "lampStatus",
+          "reportedAt"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "example": "dev-01"
+          },
+          "dormId": {
+            "type": "string",
+            "example": "d-403"
+          },
+          "name": {
+            "type": "string",
+            "example": "403 宿舍网关"
+          },
+          "online": {
+            "type": "boolean",
+            "example": true,
+            "nullable": true,
+            "description": "未知时为 null，不能仅凭设备影子判定在线"
+          },
+          "stale": {
+            "type": "boolean",
+            "example": false
+          },
+          "temperatureC": {
+            "type": "number",
+            "nullable": true,
+            "example": 26.5
+          },
+          "lampStatus": {
+            "type": "boolean",
+            "example": false,
+            "nullable": true
+          },
+          "reportedAt": {
+            "type": "string",
+            "example": "2026-12-30T14:10:00+08:00",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "LampRequest": {
+        "type": "object",
+        "required": [
+          "clientRequestId",
+          "commandName",
+          "onOff"
+        ],
+        "properties": {
+          "clientRequestId": {
+            "type": "string",
+            "example": "req-001",
+            "description": "一次操作一个唯一值，同一操作重试复用"
+          },
+          "commandName": {
+            "type": "string",
+            "example": "switchLamp",
+            "enum": [
+              "switchLamp"
+            ]
+          },
+          "onOff": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "Command": {
+        "type": "object",
+        "required": [
+          "commandId",
+          "deviceId",
+          "status",
+          "targetOn",
+          "updatedAt",
+          "reason"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "example": "cmd-01"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "dev-01"
+          },
+          "status": {
+            "type": "string",
+            "example": "PENDING",
+            "enum": [
+              "PENDING",
+              "ACKED",
+              "CONFIRMED",
+              "FAILED",
+              "TIMEOUT"
+            ],
+            "description": "待执行、已回复待上报、已核实、执行失败、响应超时"
+          },
+          "targetOn": {
+            "type": "boolean",
+            "example": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-30T14:10:00+08:00",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "example": "",
+            "nullable": true
+          }
+        }
+      },
+      "TicketCreate": {
+        "type": "object",
+        "required": [
+          "dormId",
+          "title",
+          "description"
+        ],
+        "properties": {
+          "dormId": {
+            "type": "string",
+            "example": "d-403"
+          },
+          "title": {
+            "type": "string",
+            "example": "主灯闪烁"
+          },
+          "description": {
+            "type": "string",
+            "example": "403 宿舍主灯开启后持续闪烁"
+          }
+        }
+      },
+      "TicketAction": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "ASSIGN",
+            "enum": [
+              "ASSIGN",
+              "START",
+              "COMPLETE",
+              "CONFIRM"
+            ]
+          },
+          "assigneeId": {
+            "type": "string",
+            "example": "u-04",
+            "description": "ASSIGN 时必填，其他动作省略"
+          },
+          "note": {
+            "type": "string",
+            "example": "请检查主灯"
+          }
+        }
+      },
+      "Ticket": {
+        "type": "object",
+        "required": [
+          "ticketId",
+          "dormId",
+          "title",
+          "description",
+          "creatorId",
+          "assigneeId",
+          "status",
+          "allowedActions",
+          "history"
+        ],
+        "properties": {
+          "ticketId": {
+            "type": "string",
+            "example": "tk-01"
+          },
+          "dormId": {
+            "type": "string",
+            "example": "d-403"
+          },
+          "title": {
+            "type": "string",
+            "example": "主灯闪烁"
+          },
+          "description": {
+            "type": "string",
+            "example": "403 宿舍主灯开启后持续闪烁"
+          },
+          "creatorId": {
+            "type": "string",
+            "example": "u-01"
+          },
+          "assigneeId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "status": {
+            "type": "string",
+            "example": "OPEN",
+            "enum": [
+              "OPEN",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "ASSIGN",
+              "enum": [
+                "ASSIGN",
+                "START",
+                "COMPLETE",
+                "CONFIRM"
+              ]
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "actorId",
+                "status",
+                "occurredAt"
+              ],
+              "properties": {
+                "actorId": {
+                  "type": "string",
+                  "example": "u-01"
+                },
+                "status": {
+                  "type": "string",
+                  "example": "OPEN",
+                  "enum": [
+                    "OPEN",
+                    "ASSIGNED",
+                    "IN_PROGRESS",
+                    "RESOLVED",
+                    "CLOSED"
+                  ]
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "example": "2026-12-30T14:10:00+08:00",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "notificationId",
+          "resourceId",
+          "title",
+          "createdAt"
+        ],
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "example": "nt-01"
+          },
+          "resourceId": {
+            "type": "string",
+            "example": "tk-01"
+          },
+          "title": {
+            "type": "string",
+            "example": "403 宿舍有新报修"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-30T14:10:00+08:00",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "FORBIDDEN"
+          },
+          "message": {
+            "type": "string",
+            "example": "无权操作该宿舍"
+          },
+          "data": {
+            "type": "object",
+            "nullable": true,
+            "example": null
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Session"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "GetMeResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Me"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "ListDevicesResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "SubmitCommandResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Command"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "GetCommandResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Command"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "CreateTicketResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Ticket"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "ListTicketsResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            }
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "AdvanceTicketResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Ticket"
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      },
+      "ListNotificationsResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "traceId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "OK",
+            "enum": [
+              "OK"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "traceId": {
+            "type": "string",
+            "example": "trace-example"
+          }
+        }
+      }
+    },
+    "responses": {
+      "INVALID_REQUEST": {
+        "description": "参数有误",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_REQUEST",
+              "message": "参数有误",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      },
+      "UNAUTHORIZED": {
+        "description": "请重新登录",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAUTHORIZED",
+              "message": "请重新登录",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      },
+      "FORBIDDEN": {
+        "description": "无权操作此资源",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "无权操作此资源",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      },
+      "NOT_FOUND": {
+        "description": "资源不存在",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "资源不存在",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      },
+      "CONFLICT": {
+        "description": "状态已改变，请刷新后重试",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "CONFLICT",
+              "message": "状态已改变，请刷新后重试",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      },
+      "UNAVAILABLE": {
+        "description": "依赖服务暂不可用",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "依赖服务暂不可用",
+              "data": null,
+              "traceId": "trace-example"
+            }
+          }
+        }
+      }
+    }
+  }
+}
