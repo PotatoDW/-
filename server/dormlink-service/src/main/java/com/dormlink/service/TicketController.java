@@ -35,7 +35,7 @@ public class TicketController {
                          @JsonDeserialize(using = Text.class) @NotBlank @Size(max = 120) String title,
                          @JsonDeserialize(using = Text.class) @NotBlank @Size(max = 2000) String description) {}
 
-    public record Change(@NotNull Ticket.Action action,
+    public record Change(@NotNull TicketAction action,
                          @JsonDeserialize(using = Text.class) @Size(max = 48) String assigneeId,
                          @JsonDeserialize(using = Text.class) @Size(max = 500) String note) {}
 

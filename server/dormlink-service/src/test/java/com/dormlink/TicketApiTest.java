@@ -2,26 +2,33 @@ package com.dormlink;
 
 import com.dormlink.common.AuthContext;
 import com.dormlink.common.UserEventPublisher;
+import com.dormlink.message.NotificationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -69,6 +76,7 @@ class TicketApiTest {
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @MockitoSpyBean AuthContext auth;
+    @MockitoSpyBean NotificationService notificationService;
     @MockitoBean UserEventPublisher events;
     private final Map<String, String> tokens = new HashMap<>();
 
@@ -124,14 +132,22 @@ class TicketApiTest {
         assertThat(list("repair", TICKETS).at("/0/allowedActions/0").asText()).isEqualTo("START");
         assertThat(db.queryForObject("SELECT note FROM ticket_history WHERE status='ASSIGNED'", String.class))
                 .isEqualTo("检查主灯");
+        request("manager", action(id, ASSIGN), 409, "CONFLICT");
+        request("repair", action(id, "{\"action\":\"START\",\"assigneeId\":\"\"}"), 400, "INVALID_REQUEST");
         assertThat(advance("repair", id, START, "IN_PROGRESS").at("/allowedActions/0").asText())
                 .isEqualTo("COMPLETE");
+        request("repair", action(id, START), 409, "CONFLICT");
         advance("repair", id, COMPLETE, "RESOLVED");
         assertThat(list("stu403", TICKETS).at("/0/allowedActions/0").asText()).isEqualTo("CONFIRM");
         request("lead403", action(id, CONFIRM), 403, "FORBIDDEN");
         request("repair", action(id, COMPLETE), 409, "CONFLICT");
         var closed = advance("stu403", id, CONFIRM, "CLOSED");
+        request("stu403", action(id, CONFIRM), 409, "CONFLICT");
         assertThat(closed.path("allowedActions")).isEmpty();
+        closed.path("history").forEach(row -> {
+            assertThat(row.has("ticketId")).isFalse();
+            assertThat(row.has("note")).isFalse();
+        });
         assertThat(closed.path("history")).extracting(row -> row.path("status").asText())
                 .containsExactly("OPEN", "ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED");
         assertThat(closed.path("history")).extracting(row -> row.path("actorId").asText())
@@ -151,6 +167,9 @@ class TicketApiTest {
         verify(events).publish("u-09", "notification.created", id);
         verify(events, times(5)).publish("u-03", "ticket.updated", id);
         verify(events, times(4)).publish("u-04", "ticket.updated", id);
+        for (String outsider : List.of("u-02", "u-05", "u-06", "u-07", "u-08")) {
+            verify(events, never()).publish(eq(outsider), anyString(), anyString());
+        }
     }
 
     @Test
@@ -182,6 +201,7 @@ class TicketApiTest {
         var id = create("stu403");
         request("manager", action("missing", ASSIGN), 404, "NOT_FOUND");
         for (String input : List.of("{}", "{\"action\":0}", "{\"action\":\"UNKNOWN\"}", "{\"action\":\"ASSIGN\"}",
+                ASSIGN.replace("u-04", " "), ASSIGN.replace("u-04", "missing"),
                 ASSIGN.replace("u-04", "u-01"), ASSIGN.replace("\"检查主灯\"", "false"),
                 ASSIGN.replace("检查主灯", "灯".repeat(501)))) {
             request("manager", action(id, input), 400, "INVALID_REQUEST");
@@ -233,7 +253,11 @@ class TicketApiTest {
         }
         assertThat(list("manager", TICKETS).at("/0/history")).hasSize(2);
         assertThat(list("stu403", NOTIFICATIONS)).hasSize(1);
-        assertThat(list("repair", NOTIFICATIONS).size() + list("otherRepair", NOTIFICATIONS).size()).isEqualTo(1);
+        String winner = list("manager", TICKETS).at("/0/assigneeId").asText();
+        assertThat(winner).isIn("u-04", "u-08");
+        assertThat(list("repair", NOTIFICATIONS)).hasSize(winner.equals("u-04") ? 1 : 0);
+        assertThat(list("otherRepair", NOTIFICATIONS)).hasSize(winner.equals("u-08") ? 1 : 0);
+        verify(events).publish(winner, "notification.created", id);
         verify(events).publish("u-01", "notification.created", id);
     }
 
@@ -253,6 +277,87 @@ class TicketApiTest {
         assertThat(db.queryForObject("SELECT COUNT(*) FROM notification WHERE resource_id=?", Integer.class, id))
                 .isZero();
         verifyNoInteractions(events);
+    }
+
+    @Test
+    void failureAfterNotificationWritesRollsBackCreateAndAdvance() throws Exception {
+        String id = create("stu403");
+        clearInvocations(events);
+        NotificationService target = AopTestUtils.getUltimateTargetObject(notificationService);
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw new DataAccessResourceFailureException("Injected failure after writing notifications");
+        }).when(target).recordTicketUpdate(anyString(), anyString(), anyString(), any(), anySet(), anySet());
+        request("stu403", post(TICKETS).content(NEW_TICKET), 503, "UNAVAILABLE");
+        request("manager", action(id, ASSIGN), 503, "UNAVAILABLE");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ticket", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT status FROM ticket", String.class)).isEqualTo("OPEN");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ticket_history", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM notification", Integer.class)).isEqualTo(2);
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void transactionFailureLogsOnlyTraceIdAndExceptionTypes(CapturedOutput output) throws Exception {
+        doThrow(new TransactionSystemException("internal-detail", new SQLException("private-detail")))
+                .when(auth).current();
+        var response = mvc.perform(post(TICKETS).header("Authorization", tokens.get("stu403"))
+                        .contentType(APPLICATION_JSON).content(NEW_TICKET))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UNAVAILABLE")).andReturn().getResponse();
+        var trace = json.readTree(response.getContentAsByteArray()).path("traceId").asText();
+        assertThat(trace).isNotBlank();
+        assertThat(output.getAll()).contains("traceId=" + trace, "TransactionSystemException", "java.sql.SQLException")
+                .doesNotContain("internal-detail", "private-detail");
+        assertThat(response.getContentAsString()).doesNotContain("internal-detail", "private-detail");
+    }
+
+    @Test
+    @Transactional
+    void noNewNotificationWhenTechnicianRoleRemovedAfterCompletion() throws Exception {
+        String id = create("stu403");
+        advance("manager", id, ASSIGN, "ASSIGNED");
+        advance("repair", id, START, "IN_PROGRESS");
+        request("repair", action(id, START), 409, "CONFLICT");
+        advance("repair", id, COMPLETE, "RESOLVED");
+        db.update("UPDATE user_role SET role_code='STUDENT' WHERE user_id='u-04' AND role_code='TECHNICIAN'");
+        assertThat(list("repair", TICKETS)).isEmpty();
+        assertThat(list("repair", NOTIFICATIONS)).hasSize(1);
+        advance("stu403", id, CONFIRM, "CLOSED");
+        assertThat(list("repair", TICKETS)).isEmpty();
+        assertThat(list("repair", NOTIFICATIONS)).hasSize(1);
+    }
+
+    @Test
+    @Transactional
+    void disabledTechnicianCannotBeAssigned() throws Exception {
+        var id = create("stu403");
+        db.update("UPDATE app_user SET enabled=FALSE WHERE id='u-04'");
+        request("manager", action(id, ASSIGN), 400, "INVALID_REQUEST");
+        assertThat(list("manager", TICKETS).at("/0/history")).hasSize(1);
+    }
+
+    @Test
+    void unauthorizedRoleCannotDistinguishMissingTickets() throws Exception {
+        String id = create("stu403");
+        request("stu404", action(id, ASSIGN), 403, "FORBIDDEN");
+        request("stu404", action("missing", ASSIGN), 403, "FORBIDDEN");
+    }
+
+    @Test
+    void disabledCreatorReceivesNeitherEventsNorNotifications() throws Exception {
+        var id = create("stu403");
+        clearInvocations(events);
+        db.update("UPDATE app_user SET enabled=FALSE WHERE id='u-01'");
+        try {
+            advance("manager", id, ASSIGN, "ASSIGNED");
+            verify(events, never()).publish(eq("u-01"), anyString(), anyString());
+            verify(events).publish("u-04", "notification.created", id);
+        } finally {
+            db.update("UPDATE app_user SET enabled=TRUE WHERE id='u-01'");
+        }
+        assertThat(list("stu403", NOTIFICATIONS)).isEmpty();
     }
 
     private String create(String user) throws Exception {

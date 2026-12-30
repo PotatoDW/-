@@ -24,7 +24,7 @@
 ## T6 换账号走一张报修单
 
 1. 用 `stu403` 提交 `{"dormId":"d-403","title":"主灯闪烁","description":"主灯开启后持续闪烁"}`。报修人看到 `OPEN`，此时 `allowedActions` 为 `[]`。
-2. 换 `manager` 查询列表。同一张单的 `allowedActions` 为 `["ASSIGN"]`。向该工单的动作接口提交 `{"action":"ASSIGN","assigneeId":"u-04","note":"请检查主灯"}`。仅派单需要 `assigneeId`，备注可选。这里的维修员 ID 只用于首轮联调。
+2. 换 `manager` 查询列表。同一张单的 `allowedActions` 为 `["ASSIGN"]`。向该工单的动作接口提交 `{"action":"ASSIGN","assigneeId":"u-04","note":"请检查主灯"}`。派单必须提供有效的 `assigneeId`，其他动作请省略该字段，传空字符串会返回 400。备注可选。这里的维修员 ID 只用于首轮联调。
 3. 换 `repair` 查询列表，按顺序提交 `{"action":"START"}` 和 `{"action":"COMPLETE"}`。每次操作后刷新，接单后只显示完工按钮。
 4. 换回 `stu403`，确认 `allowedActions` 为 `["CONFIRM"]`，提交 `{"action":"CONFIRM"}`。刷新后应看到 `CLOSED`、空动作数组和五条历史记录。
 
@@ -66,7 +66,7 @@
 
 ## 通知与 T7 断线恢复
 
-以下收件人规则待 C、D 确认。每次状态变更给每位收件人保存一条通知。
+以下收件人规则待 C、D 确认。每次状态变更给每位收件人保存一条通知。账号停用或对应角色撤销后，停止按该身份发送新通知和刷新事件，已保存的通知保留。
 
 | 新状态 | 收件人 | 标题示例 |
 |---|---|---|

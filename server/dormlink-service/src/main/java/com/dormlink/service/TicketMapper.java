@@ -52,7 +52,7 @@ interface TicketMapper {
             UPDATE ticket SET status = #{after}, assignee_id = #{assigneeId}, updated_at = #{time}
             WHERE id = #{ticketId} AND status = #{before}
             """)
-    int advance(String ticketId, Ticket.Status before, Ticket.Status after, String assigneeId, Instant time);
+    int advance(String ticketId, TicketStatus before, TicketStatus after, String assigneeId, Instant time);
 
     @Insert("""
             INSERT INTO ticket_history (id, ticket_id, actor_id, status, note, occurred_at)
@@ -66,6 +66,13 @@ interface TicketMapper {
             WHERE u.id = #{id} AND u.enabled = TRUE AND r.role_code = 'TECHNICIAN'
             """)
     Optional<String> technician(String id);
+
+    @Select("""
+            SELECT COUNT(*) > 0 FROM app_user u
+            JOIN user_role r ON r.user_id = u.id
+            WHERE u.id = #{id} AND u.enabled = TRUE AND r.role_code IN ('STUDENT', 'LEADER')
+            """)
+    boolean activeResident(String id);
 
     @Select("""
             SELECT u.id FROM dorm d

@@ -27,15 +27,17 @@ public class NotificationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordTicketUpdate(String eventId, String ticketId, String title, Instant occurredAt,
                                    Set<String> viewers, Set<String> recipients) {
-        for (String recipient : recipients) {
+        var viewerIds = Set.copyOf(viewers);
+        var recipientIds = Set.copyOf(recipients);
+        for (String recipient : recipientIds) {
             var notification = new Notification(UUID.randomUUID().toString(), ticketId, title, occurredAt);
             notifications.insert(eventId, recipient, notification);
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                viewers.forEach(user -> publish(user, "ticket.updated", ticketId));
-                recipients.forEach(user -> publish(user, "notification.created", ticketId));
+                viewerIds.forEach(user -> publish(user, "ticket.updated", ticketId));
+                recipientIds.forEach(user -> publish(user, "notification.created", ticketId));
             }
         });
     }

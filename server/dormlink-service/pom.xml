@@ -44,6 +44,9 @@
   <build>
     <testResources>
       <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <testResource>
         <directory>${project.basedir}/../dormlink-boot/src/main/resources</directory>
         <includes>
           <include>application.yml</include>

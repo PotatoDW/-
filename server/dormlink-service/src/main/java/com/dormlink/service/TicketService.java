@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,12 +57,15 @@ public class TicketService {
     @Transactional
     public TicketView advance(String ticketId, TicketController.Change request) {
         var member = auth.current();
-        var ticket = find(ticketId, member);
         var action = request.action();
-        if (!action.permitted(member, ticket)) {
+        if (!action.acceptsRole(member)) {
             throw ApiException.forbidden();
         }
-        if (action == Ticket.Action.ASSIGN) {
+        var ticket = find(ticketId, member);
+        if (!action.inScope(member, ticket)) {
+            throw ApiException.forbidden();
+        }
+        if (action == TicketAction.ASSIGN) {
             access.requireManager(ticket.dormId());
         }
         if (ticket.status() != action.before) {
@@ -88,7 +90,7 @@ public class TicketService {
 
     private String assigneeFor(TicketController.Change request, Ticket ticket) {
         var id = request.assigneeId();
-        if (request.action() == Ticket.Action.ASSIGN) {
+        if (request.action() == TicketAction.ASSIGN) {
             if (id == null || id.isBlank()) {
                 throw new ApiException(400, "INVALID_REQUEST", "派单时必须指定维修人员");
             }
@@ -106,16 +108,23 @@ public class TicketService {
         tickets.addHistory(eventId, ticket, member.userId(), note);
         var managers = tickets.managers(ticket.dormId());
         var viewers = new HashSet<>(managers);
-        viewers.add(ticket.creatorId());
-        if (ticket.assigneeId() != null) {
-            viewers.add(ticket.assigneeId());
+        var recipients = new HashSet<String>();
+        var status = ticket.status();
+        if (status == TicketStatus.OPEN) {
+            recipients.addAll(managers);
         }
-        var recipients = switch (ticket.status()) {
-            case OPEN -> Set.copyOf(managers);
-            case ASSIGNED -> Set.copyOf(List.of(ticket.creatorId(), ticket.assigneeId()));
-            case IN_PROGRESS, RESOLVED -> Set.of(ticket.creatorId());
-            case CLOSED -> Set.of(ticket.assigneeId());
-        };
+        if (tickets.activeResident(ticket.creatorId())) {
+            viewers.add(ticket.creatorId());
+            if (status == TicketStatus.ASSIGNED || status == TicketStatus.IN_PROGRESS || status == TicketStatus.RESOLVED) {
+                recipients.add(ticket.creatorId());
+            }
+        }
+        if (ticket.assigneeId() != null && tickets.technician(ticket.assigneeId()).isPresent()) {
+            viewers.add(ticket.assigneeId());
+            if (status == TicketStatus.ASSIGNED || status == TicketStatus.CLOSED) {
+                recipients.add(ticket.assigneeId());
+            }
+        }
         var title = ticket.roomNumber() + " 宿舍" + switch (ticket.status()) {
             case OPEN -> "有新报修";
             case ASSIGNED -> "报修已派单";
