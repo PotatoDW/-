@@ -11,6 +11,11 @@
   <dependencies>
     <dependency>
       <groupId>com.dormlink</groupId>
+      <artifactId>dormlink-message</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.dormlink</groupId>
       <artifactId>dormlink-framework</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -19,5 +24,33 @@
       <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
       <version>3.5.12</version>
     </dependency>
+    <dependency>
+      <groupId>com.dormlink</groupId>
+      <artifactId>dormlink-dormitory</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+  <build>
+    <testResources>
+      <testResource>
+        <directory>${project.basedir}/../dormlink-boot/src/main/resources</directory>
+        <includes>
+          <include>application.yml</include>
+          <include>db/migration/V001__identity.sql</include>
+          <include>db/migration/V003__tickets.sql</include>
+        </includes>
+      </testResource>
+    </testResources>
+  </build>
 </project>
