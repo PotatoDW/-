@@ -232,25 +232,7 @@ class TicketApiTest {
     @Test
     void concurrentAssignmentProducesOneChangeAndOneNotificationPerRecipient() throws Exception {
         String id = create("stu403");
-        var ready = new CountDownLatch(2);
-        var start = new CountDownLatch(1);
-        var pool = Executors.newFixedThreadPool(2);
-        try {
-            var assignments = Map.of("manager", "u-04", "secondManager", "u-08");
-            var results = assignments.entrySet().stream().map(entry -> pool.submit(() -> {
-                ready.countDown();
-                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("等待并发派单超时");
-                return mvc.perform(action(id, ASSIGN.replace("u-04", entry.getValue()))
-                                .header("Authorization", tokens.get(entry.getKey())).contentType(APPLICATION_JSON))
-                        .andReturn().getResponse().getStatus();
-            })).toList();
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            assertThat(List.of(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(200, 409);
-        } finally {
-            pool.shutdownNow();
-        }
+        race(id, Map.entry("manager", ASSIGN), Map.entry("secondManager", ASSIGN.replace("u-04", "u-08")));
         assertThat(list("manager", TICKETS).at("/0/history")).hasSize(2);
         assertThat(list("stu403", NOTIFICATIONS)).hasSize(1);
         String winner = list("manager", TICKETS).at("/0/assigneeId").asText();
@@ -259,6 +241,132 @@ class TicketApiTest {
         assertThat(list("otherRepair", NOTIFICATIONS)).hasSize(winner.equals("u-08") ? 1 : 0);
         verify(events).publish(winner, "notification.created", id);
         verify(events).publish("u-01", "notification.created", id);
+    }
+
+    private void race(String id, Map.Entry<String, String> first, Map.Entry<String, String> second)
+            throws Exception {
+        var attempts = List.of(first, second);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var results = attempts.stream().map(entry -> pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("等待并发操作超时");
+                var response = mvc.perform(action(id, entry.getValue())
+                                .header("Authorization", tokens.get(entry.getKey())).contentType(APPLICATION_JSON))
+                        .andExpect(jsonPath("$.traceId").isNotEmpty()).andReturn().getResponse();
+                var body = json.readTree(response.getContentAsByteArray());
+                assertThat(body.path("code").asText()).isEqualTo(response.getStatus() == 200 ? "OK" : "CONFLICT");
+                return response.getStatus();
+            })).toList();
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(List.of(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void simultaneousDoubleClicksCommitEachTransitionOnlyOnce() throws Exception {
+        var id = create("stu403");
+        advance("manager", id, ASSIGN, "ASSIGNED");
+        clearInvocations(events);
+        for (var attempt : List.of(Map.entry("repair", START), Map.entry("repair", COMPLETE),
+                Map.entry("stu403", CONFIRM))) {
+            race(id, attempt, attempt);
+        }
+        assertThat(list("stu403", TICKETS).at("/0/history")).extracting(row -> row.path("status").asText())
+                .containsExactly("OPEN", "ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED");
+        assertThat(list("stu403", NOTIFICATIONS)).hasSize(3);
+        assertThat(list("repair", NOTIFICATIONS)).hasSize(2);
+        verify(events, times(2)).publish("u-01", "notification.created", id);
+        verify(events).publish("u-04", "notification.created", id);
+        verify(events, times(3)).publish("u-03", "ticket.updated", id);
+    }
+
+    @Test
+    @Transactional
+    void residentAndTechnicianRolesCombineWithoutDuplicateRowsOrExtraAuthority() throws Exception {
+        db.update("INSERT INTO user_role VALUES ('u-01','TECHNICIAN')");
+        var mine = create("stu403");
+        var assigned = create("lead403");
+        var unrelated = create("lead403");
+        var self = ASSIGN.replace("u-04", "u-01");
+        advance("manager", mine, self, "ASSIGNED");
+        advance("manager", assigned, self, "ASSIGNED");
+        advance("manager", unrelated, ASSIGN, "ASSIGNED");
+        var visible = list("stu403", TICKETS);
+        assertThat(visible).extracting(t -> t.path("ticketId").asText()).containsExactlyInAnyOrder(mine, assigned);
+        assertThat(visible).allSatisfy(t -> assertThat(t.path("allowedActions")).extracting(JsonNode::asText)
+                .containsExactly("START"));
+        assertThat(list("stu403", NOTIFICATIONS)).extracting(n -> n.path("resourceId").asText())
+                .containsExactlyInAnyOrder(mine, assigned);
+        request("stu403", action(unrelated, START), 403, "FORBIDDEN");
+        advance("stu403", assigned, START, "IN_PROGRESS");
+        advance("stu403", assigned, COMPLETE, "RESOLVED");
+        request("stu403", action(assigned, CONFIRM), 403, "FORBIDDEN");
+    }
+
+    @Test
+    @Transactional
+    void residentManagerSeesOnlyManagedBuildingsAndEnabledManagersReceiveNotifications() throws Exception {
+        db.update("INSERT INTO user_role VALUES ('u-01','MANAGER')");
+        db.update("INSERT INTO building_manager VALUES ('u-01','block-1')");
+        db.update("UPDATE app_user SET enabled=FALSE WHERE id='u-09'");
+        var mine = create("stu403");
+        var managed = create("lead403");
+        var outside = request("stu404", post(TICKETS).content(NEW_TICKET.replace("d-403", "d-404")),
+                201, "OK").path("ticketId").asText();
+        var visible = list("stu403", TICKETS);
+        assertThat(visible).extracting(t -> t.path("ticketId").asText()).containsExactlyInAnyOrder(mine, managed);
+        assertThat(visible).allSatisfy(t -> assertThat(t.path("allowedActions")).extracting(JsonNode::asText)
+                .containsExactly("ASSIGN"));
+        assertThat(list("stu403", NOTIFICATIONS)).hasSize(2);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient_id='u-09'", Integer.class))
+                .isZero();
+        request("stu403", action(outside, ASSIGN), 403, "FORBIDDEN");
+        advance("stu403", managed, ASSIGN, "ASSIGNED");
+    }
+
+    @Test
+    void optionalNullsAndLengthLimitsFollowTheTicketContract() throws Exception {
+        var body = NEW_TICKET.replace("主灯闪烁", "灯".repeat(120)).replace("开灯后持续闪烁", "闪".repeat(2000));
+        request("stu403", post(TICKETS).content(NEW_TICKET.replace("开灯后持续闪烁", "闪".repeat(2001))),
+                400, "INVALID_REQUEST");
+        request("stu403", post(TICKETS).content(NEW_TICKET.replace("\"主灯闪烁\"", "null")), 400, "INVALID_REQUEST");
+        var id = request("stu403", post(TICKETS).content(body), 201, "OK").path("ticketId").asText();
+        request("manager", action(id, ASSIGN.replace("\"u-04\"", "null")), 400, "INVALID_REQUEST");
+        advance("manager", id, ASSIGN.replace("\"检查主灯\"", "null"), "ASSIGNED");
+        advance("repair", id, """
+                {"action":"START","note":null,"assigneeId":null}
+                """, "IN_PROGRESS");
+        request("repair", action(id, ASSIGN.replace("ASSIGN", "COMPLETE")), 400, "INVALID_REQUEST");
+        advance("repair", id, """
+                {"action":"COMPLETE","note":"%s"}
+                """.formatted("好".repeat(500)), "RESOLVED");
+        assertThat(db.queryForObject("SELECT note FROM ticket_history WHERE status='RESOLVED'",
+                String.class)).hasSize(500);
+    }
+
+    @Test
+    void listsSortByCreationTimeAndKeepHistoriesSeparate() throws Exception {
+        var first = create("stu403");
+        var second = create("stu403");
+        // Give the first records an earlier timestamp even on coarse clocks.
+        db.update("UPDATE ticket SET created_at='2020-01-01 00:00:00' WHERE id=?", first);
+        db.update("UPDATE notification SET created_at='2020-01-01 00:00:00' WHERE resource_id=?", first);
+        advance("manager", first, ASSIGN, "ASSIGNED");
+        var tickets = list("manager", TICKETS);
+        assertThat(tickets).extracting(t -> t.path("ticketId").asText()).containsExactly(second, first);
+        assertThat(tickets.at("/0/history")).hasSize(1);
+        assertThat(tickets.at("/1/history")).hasSize(2);
+        var inbox = list("manager", NOTIFICATIONS);
+        assertThat(inbox).extracting(n -> n.path("resourceId").asText()).containsExactly(second, first);
+        assertThat(inbox.at("/0/title").asText()).isEqualTo("403 宿舍有新报修");
+        assertThat(list("manager", NOTIFICATIONS)).isEqualTo(inbox);
     }
 
     @Test
