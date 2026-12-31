@@ -101,6 +101,23 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
 
 
+def startup_failure(log, exit_code):
+    # Only return known categories. Raw Spring logs may contain configuration values.
+    data = log.read_bytes()
+    for marker, hint in [
+        (b"UnsupportedClassVersionError", "check that JAVA_HOME points to JDK 17"),
+        (b"Invalid or corrupt jarfile", "invalid boot JAR, run mvn clean package"),
+        (b"no main manifest attribute", "not an executable boot JAR"),
+        (b"FlywayException", "sandbox database migration failed"),
+        (b"OutOfMemoryError", "JVM ran out of memory"),
+        (b"BindException", "could not bind the local HTTP port"),
+    ]:
+        if marker in data:
+            return RuntimeError(f"Sandbox startup failed (exit={exit_code}): {hint}")
+    reason = "no Tomcat port after 60s" if exit_code is None else f"exit={exit_code}"
+    return RuntimeError(f"Sandbox startup failed ({reason}). Check java -version and rebuild the boot JAR.")
+
+
 def main():
     target = Path(__file__).resolve().parents[2] / "dormlink-boot" / "target"
     jars = list(target.glob("dormlink-boot-*.jar"))
@@ -111,7 +128,7 @@ def main():
     env["DORMLINK_DEMO_PASSWORD"] = password
     with tempfile.TemporaryDirectory() as work:
         log = Path(work) / "boot.log"
-        command = [java, "-jar", str(jars[0]), "--spring.profiles.active=sandbox",
+        command = [java, f"-Djava.io.tmpdir={work}", "-jar", str(jars[0]), "--spring.profiles.active=sandbox",
                    "--server.address=127.0.0.1", "--server.port=0"]
         with log.open("wb") as output:
             process = subprocess.Popen(command, cwd=work, env=env, stdout=output, stderr=subprocess.STDOUT)
@@ -123,7 +140,7 @@ def main():
                         exercise(int(match[1]), password)
                         return
                     time.sleep(0.25)
-                raise RuntimeError(f"Sandbox failed to become ready (exit={process.poll()})")
+                raise startup_failure(log, process.poll())
             finally:
                 if process.poll() is None:
                     process.terminate()

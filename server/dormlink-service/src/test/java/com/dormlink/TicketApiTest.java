@@ -311,6 +311,21 @@ class TicketApiTest {
     }
 
     @Test
+    void creatorAssignedAsTechnicianReceivesOneEventOfEachTypeAfterCommit() throws Exception {
+        var id = create("stu403");
+        clearInvocations(events);
+        db.update("INSERT INTO user_role VALUES ('u-01','TECHNICIAN')");
+        try {
+            advance("manager", id, ASSIGN.replace("u-04", "u-01"), "ASSIGNED");
+            verify(events).publish("u-01", "ticket.updated", id);
+            verify(events).publish("u-01", "notification.created", id);
+            assertThat(list("stu403", NOTIFICATIONS)).hasSize(1);
+        } finally {
+            db.update("DELETE FROM user_role WHERE user_id='u-01' AND role_code='TECHNICIAN'");
+        }
+    }
+
+    @Test
     @Transactional
     void residentManagerSeesOnlyManagedBuildingsAndEnabledManagersReceiveNotifications() throws Exception {
         db.update("INSERT INTO user_role VALUES ('u-01','MANAGER')");
